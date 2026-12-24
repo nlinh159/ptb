@@ -172,7 +172,7 @@ if searched and use_road:
 sort_col = "road_km" if searched and use_road else "air_km"
 result = df[searched & (df[sort_col] <= max_km)].sort_values(sort_col).reset_index(drop=True)
 result.insert(0, "STT", result.index + 1)
-result["Google Maps"] = [
+result["Chỉ đường"] = [
     f"https://www.google.com/maps/dir/{user_lat},{user_lon}/{lat},{lon}"
     for lat, lon in zip(result["lat"], result["lon"])
 ]
@@ -216,14 +216,22 @@ else:
     columns = ["STT", "Tên", "Quận / huyện"]
     columns += ["road_km", "minutes"] if use_road else ["air_km"]
     st.dataframe(
-        result[columns + ["Google Maps"]],
+        result[columns + ["Địa chỉ", "Chỉ đường"]],
         width="stretch",
         hide_index=True,
         column_config={
-            "road_km": st.column_config.NumberColumn("Đường đi (km)", format="%.2f"),
-            "minutes": st.column_config.NumberColumn("Thời gian (phút)", format="%.0f"),
+            "STT": st.column_config.NumberColumn(width=45),
+            "Tên": st.column_config.TextColumn(width=225),
+            "Quận / huyện": st.column_config.TextColumn(width=100),
+            "road_km": st.column_config.NumberColumn(
+                "Đường đi (km)", format="%.2f", width=100
+            ),
+            "minutes": st.column_config.NumberColumn("Phút", format="%.0f", width=50),
             "air_km": st.column_config.NumberColumn("Chim bay (km)", format="%.2f"),
-            "Google Maps": st.column_config.LinkColumn(display_text="Chỉ đường"),
+            "Địa chỉ": st.column_config.LinkColumn(
+                "Google Maps", display_text="Xem quán", width=90
+            ),
+            "Chỉ đường": st.column_config.LinkColumn(display_text="Chỉ đường", width=80),
         },
     )
     if use_road:
