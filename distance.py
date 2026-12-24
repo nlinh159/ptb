@@ -17,7 +17,7 @@ def haversine(lat1, lon1, lat2, lon2):
 
 
 def driving_distance(lat1, lon1, lat2, lon2):
-    url = "https://api.heigit.org/v2/directions/driving-car"
+    url = "https://api.heigit.org/openrouteservice/v2/directions/driving-car"
     headers = {
         "Authorization": ORS_API_KEY,
         "Content-Type": "application/json"
