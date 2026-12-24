@@ -82,6 +82,10 @@ def on_map_click():
         set_location(click["lat"], click["lng"])
 
 
+def on_search():
+    st.session_state.searched = (st.session_state.lat, st.session_state.lon)
+
+
 def on_pick_place():
     place = st.session_state.place
     if place:
@@ -141,6 +145,12 @@ use_road = st.radio(
 
 max_km = st.slider("Khoảng cách tối đa (km)", min_value=1, max_value=20, value=5)
 
+st.button(
+    "🔍 Tìm photobooth", type="primary", width="stretch", on_click=on_search
+)
+# Chỉ hiện kết quả của đúng vị trí đã bấm tìm; đổi vị trí thì phải tìm lại.
+searched = st.session_state.get("searched") == (user_lat, user_lon)
+
 # ======================
 # TÍNH KHOẢNG CÁCH
 # ======================
@@ -149,7 +159,7 @@ booths = list(zip(df["lat"], df["lon"]))
 
 df["air_km"] = [haversine(user_lat, user_lon, lat, lon) for lat, lon in booths]
 
-if use_road:
+if searched and use_road:
     try:
         # Làm tròn ~10 m để các vị trí gần như trùng nhau dùng chung cache.
         road = road_distances(round(user_lat, 4), round(user_lon, 4), booths)
@@ -159,8 +169,8 @@ if use_road:
         st.warning("Không tính được đường đi lúc này, tạm dùng khoảng cách chim bay.")
         use_road = False
 
-sort_col = "road_km" if use_road else "air_km"
-result = df[df[sort_col] <= max_km].sort_values(sort_col).reset_index(drop=True)
+sort_col = "road_km" if searched and use_road else "air_km"
+result = df[searched & (df[sort_col] <= max_km)].sort_values(sort_col).reset_index(drop=True)
 result.insert(0, "STT", result.index + 1)
 result["Google Maps"] = [
     f"https://www.google.com/maps/dir/{user_lat},{user_lon}/{lat},{lon}"
@@ -197,7 +207,9 @@ st_folium(
     use_container_width=True,
 )
 
-if result.empty:
+if not searched:
+    st.info("Chọn vị trí rồi bấm **🔍 Tìm photobooth** để xem kết quả.")
+elif result.empty:
     st.info("❌ Không tìm thấy photobooth trong khoảng cách này")
 else:
     st.success(f"✅ Tìm thấy {len(result)} photobooth")
