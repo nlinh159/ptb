@@ -6,6 +6,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 from streamlit_folium import st_folium
+from streamlit_searchbox import st_searchbox
 
 from distance import driving_matrix, geocode, haversine
 
@@ -43,7 +44,7 @@ def road_distances(lat, lon, destinations):
     return driving_matrix(lat, lon, destinations)
 
 
-@st.cache_data(ttl="1d", max_entries=500, show_spinner="Đang tìm địa chỉ...")
+@st.cache_data(ttl="1d", max_entries=500, show_spinner=False)
 def search_address(query):
     return geocode(query)
 
@@ -53,13 +54,23 @@ def search_address(query):
 # ======================
 # st.session_state.lat / lon là nguồn duy nhất cho vị trí; GPS, tìm địa chỉ và
 # bấm bản đồ đều ghi vào đây.
-st.session_state.setdefault("lat", DEFAULT_LAT)
-st.session_state.setdefault("lon", DEFAULT_LON)
+# Phải gán lại mỗi lần chạy: ô tìm địa chỉ gọi st.rerun() trước khi các ô bên dưới
+# được vẽ, nếu không Streamlit sẽ xoá giá trị và chúng nhảy về mặc định.
+ROAD, AIR = "Đường đi thực tế", "Chim bay (không tốn API)"
+DEFAULTS = {"lat": DEFAULT_LAT, "lon": DEFAULT_LON, "mode": ROAD, "max_km": 5}
+for state_key, default in DEFAULTS.items():
+    st.session_state[state_key] = st.session_state.get(state_key, default)
 
 
 def set_location(lat, lon):
     st.session_state.lat = min(max(lat, -90.0), 90.0)
     st.session_state.lon = min(max(lon, -180.0), 180.0)
+
+
+def clear_search():
+    """Xoá ô tìm địa chỉ khi vị trí được đổi bằng cách khác."""
+    st.session_state.pop("search", None)
+    st.session_state.pop("search_msg", None)
 
 
 def on_gps():
@@ -74,62 +85,72 @@ def on_gps():
         ) + " Hãy tìm địa chỉ hoặc bấm vào bản đồ."
     else:
         set_location(pos["lat"], pos["lon"])
+        clear_search()
 
 
 def on_map_click():
     click = (st.session_state.map or {}).get("last_clicked")
     if click:
         set_location(click["lat"], click["lng"])
+        clear_search()
 
 
 def on_search():
     st.session_state.searched = (st.session_state.lat, st.session_state.lon)
 
 
-def on_pick_place():
-    place = st.session_state.place
-    if place:
-        set_location(place[1], place[2])
+def suggest_places(query):
+    """Gợi ý cho dropdown: [(nhãn, (lat, lon))]."""
+    st.session_state.search_msg = None
+    query = query.strip()
+    if len(query) < 3:
+        return []
+    try:
+        places = search_address(query)
+    except (requests.RequestException, ValueError, KeyError):
+        st.session_state.search_msg = (
+            "Dịch vụ tìm địa chỉ đang lỗi. Hãy bấm vào bản đồ để chọn vị trí."
+        )
+        return []
+    if not places:
+        st.session_state.search_msg = (
+            "Không tìm thấy địa chỉ. Thử tên đường hoặc địa danh gần đó."
+        )
+    return [(label, (lat, lon)) for label, lat, lon in places]
 
 
 st.title("📸 Photobooth Finder – Hà Nội")
 st.subheader("📍 Vị trí của bạn")
 
 geolocate(key="gps", on_change=on_gps)
+# st.empty() giữ chỗ cố định, để thông báo hiện/ẩn không làm đóng mục bên dưới.
+gps_slot = st.empty()
 if gps_error := st.session_state.pop("gps_error", None):
-    st.warning(gps_error)
+    gps_slot.warning(gps_error)
 
-query = st.text_input(
-    "Tìm địa chỉ",
+st_searchbox(
+    suggest_places,
+    label="Tìm địa chỉ",
     placeholder="VD: Hồ Hoàn Kiếm, ngõ 165 Cầu Giấy...",
-).strip()
-
-if query:
-    try:
-        places = search_address(query)
-    except (requests.RequestException, ValueError, KeyError):
-        st.warning("Dịch vụ tìm địa chỉ đang lỗi. Hãy bấm vào bản đồ để chọn vị trí.")
-    else:
-        if places:
-            st.selectbox(
-                "Chọn kết quả",
-                places,
-                index=None,
-                format_func=lambda p: p[0],
-                placeholder=f"{len(places)} kết quả – chọn một địa điểm",
-                key="place",
-                on_change=on_pick_place,
-            )
-        else:
-            st.info("Không tìm thấy địa chỉ. Thử tên đường hoặc địa danh gần đó.")
+    key="search",
+    debounce=400,
+    submit_function=lambda place: set_location(*place),
+    reset_function=clear_search,
+    style_overrides={"searchbox": {"optionEmpty": "hidden"}},
+)
+search_slot = st.empty()
+if search_msg := st.session_state.get("search_msg"):
+    search_slot.info(search_msg)
 
 with st.expander("Nhập toạ độ thủ công"):
     col_lat, col_lon = st.columns(2)
     col_lat.number_input(
-        "Latitude", min_value=-90.0, max_value=90.0, format="%.7f", key="lat"
+        "Latitude", min_value=-90.0, max_value=90.0, format="%.7f", key="lat",
+        on_change=clear_search,
     )
     col_lon.number_input(
-        "Longitude", min_value=-180.0, max_value=180.0, format="%.7f", key="lon"
+        "Longitude", min_value=-180.0, max_value=180.0, format="%.7f", key="lon",
+        on_change=clear_search,
     )
 
 user_lat, user_lon = st.session_state.lat, st.session_state.lon
@@ -139,11 +160,12 @@ user_lat, user_lon = st.session_state.lat, st.session_state.lon
 # ======================
 use_road = st.radio(
     "Cách tính khoảng cách",
-    ["Đường đi thực tế", "Chim bay (không tốn API)"],
+    [ROAD, AIR],
     horizontal=True,
-) == "Đường đi thực tế"
+    key="mode",
+) == ROAD
 
-max_km = st.slider("Khoảng cách tối đa (km)", min_value=1, max_value=20, value=5)
+max_km = st.slider("Khoảng cách tối đa (km)", min_value=1, max_value=20, key="max_km")
 
 st.button(
     "🔍 Tìm photobooth", type="primary", width="stretch", on_click=on_search
