@@ -44,6 +44,53 @@ def driving_distance(lat1, lon1, lat2, lon2):
     return distance_km, duration_s
 
 
+def driving_matrix(lat, lon, destinations):
+    """Đường đi từ (lat, lon) tới mọi điểm trong destinations bằng 1 request.
+
+    destinations: danh sách (lat, lon).
+    Trả về danh sách (km, giây) cùng thứ tự; (None, None) nếu không có đường đi.
+    """
+    res = requests.post(
+        "https://api.heigit.org/openrouteservice/v2/matrix/driving-car",
+        json={
+            "locations": [[lon, lat]] + [[d_lon, d_lat] for d_lat, d_lon in destinations],
+            "sources": [0],
+            "destinations": list(range(1, len(destinations) + 1)),
+            "metrics": ["distance", "duration"],
+        },
+        headers={"Authorization": ORS_API_KEY},
+        timeout=15,
+    )
+    res.raise_for_status()
+    data = res.json()
+
+    return [
+        (None, None) if m is None or s is None else (m / 1000, s)
+        for m, s in zip(data["distances"][0], data["durations"][0])
+    ]
+
+
+def geocode(query):
+    """Tìm địa chỉ quanh Hà Nội (Photon / OpenStreetMap) -> [(nhãn, lat, lon)]."""
+    res = requests.get(
+        "https://photon.komoot.io/api/",
+        params={"q": query, "limit": 5, "bbox": "105.2,20.5,106.1,21.4"},
+        headers={"User-Agent": "photobooth-finder"},
+        timeout=10,
+    )
+    res.raise_for_status()
+
+    places = []
+    for f in res.json()["features"]:
+        p = f["properties"]
+        street = " ".join(filter(None, [p.get("housenumber"), p.get("street")]))
+        parts = [p.get("name"), street, p.get("district"), p.get("city")]
+        label = ", ".join(dict.fromkeys(filter(None, parts)))
+        lon, lat = f["geometry"]["coordinates"]
+        places.append((label, lat, lon))
+    return places
+
+
 def format_time(seconds):
     m, s = divmod(int(seconds), 60)
     return f"{m} phút {s} giây"

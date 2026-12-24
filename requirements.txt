@@ -1,4 +1,6 @@
-streamlit
+streamlit>=1.50
 pandas
 requests
 altair==4.2.2
+folium
+streamlit-folium

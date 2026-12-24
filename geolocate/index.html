@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; font-family: "Source Sans Pro", sans-serif; }
+  button {
+    width: 100%; height: 40px; font: inherit; cursor: pointer;
+    color: #fff; background: #ff4b4b; border: 0; border-radius: 8px;
+  }
+  button:disabled { opacity: .6; cursor: wait; }
+</style>
+</head>
+<body>
+<button id="btn">📍 Dùng vị trí của tôi</button>
+<script>
+  // Giao thức component của Streamlit, không cần thư viện ngoài.
+  const send = (type, data) =>
+    window.parent.postMessage({ isStreamlitMessage: true, type, ...data }, "*");
+  const btn = document.getElementById("btn");
+
+  // "at" giúp mỗi lần bấm là một giá trị mới, kể cả khi toạ độ không đổi.
+  const finish = (value) => {
+    btn.disabled = false;
+    send("streamlit:setComponentValue", {
+      dataType: "json", value: { ...value, at: Date.now() },
+    });
+  };
+
+  btn.onclick = () => {
+    if (!navigator.geolocation) return finish({ error: 2 });
+    btn.disabled = true;
+    navigator.geolocation.getCurrentPosition(
+      (p) => finish({
+        lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy,
+      }),
+      (e) => finish({ error: e.code }),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
+    );
+  };
+
+  send("streamlit:componentReady", { apiVersion: 1 });
+  send("streamlit:setFrameHeight", { height: 42 });
+</script>
+</body>
+</html>
